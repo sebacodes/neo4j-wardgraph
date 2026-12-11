@@ -1,0 +1,39 @@
+# Communication audit rules loaded as Rule nodes into the graph.
+# Findings H1, H6, and H7 are evaluated by the same generic EXPECT_COMMUNICATION query.
+
+rules:
+  - id: R-ALLERGY-TO-PHARMACY
+    name: New Allergy Notice to Pharmacy
+    finding_type: H1_MISSING_ALLERGY_NOTICE
+    kind: EXPECT_COMMUNICATION
+    fact_kind: ALLERGY_NEW
+    expect_email_kind: ALLERGY_NOTICE
+    role: to
+    area: Pharmacy
+    within_hours: 24
+    severity: high
+    enabled: true
+
+  - id: R-STOCKOUT-TO-SUPPLY
+    name: Stock-Out Request to Supply Chain
+    finding_type: H6_MISSING_STOCK_REQUEST
+    kind: EXPECT_COMMUNICATION
+    fact_kind: STOCK_OUT
+    expect_email_kind: STOCK_REQUEST
+    role: to
+    area: Supply Chain
+    within_hours: 24
+    severity: medium
+    enabled: true
+
+  - id: R-APPROVAL-FROM-AGENCY
+    name: External Approval from Health Authority
+    finding_type: H7_MISSING_AUTHORITY_APPROVAL
+    kind: EXPECT_COMMUNICATION
+    fact_kind: APPROVAL_REQUIRED
+    expect_email_kind: APPROVAL_GRANTED
+    role: from
+    area: Health Authority
+    within_hours: 72
+    severity: high
+    enabled: true

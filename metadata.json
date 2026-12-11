@@ -1,0 +1,6 @@
+{
+  "name": "WardGraph",
+  "description": "Clinical record and staff email communication gap auditor built on a graph rule engine.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,119 @@
+# Closed controlled vocabulary for clinical facts, email kinds, hospital areas, and medications.
+# All identifiers and labels are synthetic and strictly in English.
+
+fact_kinds:
+  - ALLERGY_NEW
+  - ALLERGY_KNOWN
+  - DOSE
+  - STOCK_OUT
+  - APPROVAL_REQUIRED
+  - DIAGNOSIS
+  - DISCHARGE_PLAN
+
+comparable_fact_kinds:
+  - DOSE
+
+email_kinds:
+  - ALLERGY_NOTICE
+  - DOSE_UPDATE
+  - STOCK_REQUEST
+  - APPROVAL_GRANTED
+  - CLINICAL_NOTE
+  - OTHER
+
+areas:
+  - Admission
+  - Nursing
+  - Attending Physician
+  - Pharmacy
+  - Supply Chain
+  - Quality
+  - Health Authority
+
+stages:
+  - admitted
+  - active_treatment
+  - discharge_pending
+  - discharged
+
+medications:
+  - code: ATC-J01CA04
+    name: Amoxicillin
+    synonyms: [amoxi, amoxil, amoxicillin, amox]
+    requires_approval: false
+    in_stock: true
+  - code: ATC-J01CR02
+    name: Amoxicillin-Clavulanate
+    synonyms: [augmentin, amox-clav, co-amoxiclav, amoxicillin clavulanate]
+    requires_approval: false
+    in_stock: true
+  - code: ATC-J01DD04
+    name: Ceftriaxone
+    synonyms: [rocephin, ceftriaxone, ctx]
+    requires_approval: false
+    in_stock: true
+  - code: ATC-J01MA12
+    name: Levofloxacin
+    synonyms: [levaquin, levofloxacin, levo]
+    requires_approval: false
+    in_stock: true
+  - code: ATC-J01XA01
+    name: Vancomycin
+    synonyms: [vanco, vancomycin, vancocin]
+    requires_approval: true
+    in_stock: true
+  - code: ATC-J01DH02
+    name: Meropenem
+    synonyms: [merrem, meropenem, mero]
+    requires_approval: true
+    in_stock: false
+  - code: ATC-B01AB05
+    name: Enoxaparin
+    synonyms: [lovenox, clexane, enoxaparin, lmwh]
+    requires_approval: false
+    in_stock: true
+  - code: ATC-N02BE01
+    name: Acetaminophen
+    synonyms: [tylenol, paracetamol, acetaminophen, apap]
+    requires_approval: false
+    in_stock: true
+  - code: ATC-C09AA02
+    name: Enalapril
+    synonyms: [vasotec, enalapril]
+    requires_approval: false
+    in_stock: true
+  - code: ATC-A02BC01
+    name: Omeprazole
+    synonyms: [prilosec, omeprazole, ome]
+    requires_approval: false
+    in_stock: true
+  - code: ATC-H02AB06
+    name: Prednisolone
+    synonyms: [prednisolone, pred]
+    requires_approval: false
+    in_stock: true
+  - code: ATC-C03CA01
+    name: Furosemide
+    synonyms: [lasix, furosemide]
+    requires_approval: false
+    in_stock: true
+  - code: ATC-B01AA03
+    name: Warfarin
+    synonyms: [coumadin, warfarin]
+    requires_approval: false
+    in_stock: true
+  - code: ATC-A10BA02
+    name: Metformin
+    synonyms: [glucophage, metformin]
+    requires_approval: false
+    in_stock: true
+  - code: ATC-J02AX04
+    name: Caspofungin
+    synonyms: [cancidas, caspofungin]
+    requires_approval: true
+    in_stock: false
+  - code: ATC-L01XC02
+    name: Rituximab
+    synonyms: [rituxan, mabthera, rituximab]
+    requires_approval: true
+    in_stock: true

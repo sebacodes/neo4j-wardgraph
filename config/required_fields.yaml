@@ -1,0 +1,14 @@
+# Required clinical fields per episode stage, loaded as RequiredField nodes into the graph.
+
+required_fields:
+  - id: RF-DIAGNOSIS-ACTIVE
+    fact_kind: DIAGNOSIS
+    stages: [active_treatment, discharge_pending, discharged]
+    severity: medium
+    enabled: true
+
+  - id: RF-DISCHARGE-PLAN
+    fact_kind: DISCHARGE_PLAN
+    stages: [discharge_pending, discharged]
+    severity: high
+    enabled: true
