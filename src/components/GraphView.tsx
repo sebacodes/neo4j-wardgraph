@@ -28,6 +28,7 @@ const NODE_COLORS: Record<string, { fill: string; stroke: string; text: string }
   Episode: { fill: '#ecfeff', stroke: '#0e7490', text: '#164e63' },
   Ficha: { fill: '#f8fafc', stroke: '#94a3b8', text: '#334155' },
   Fact: { fill: '#eff6ff', stroke: '#2563eb', text: '#1e3a8a' },
+  FactEmail: { fill: '#fffbeb', stroke: '#d97706', text: '#92400e' },
   Task: { fill: '#fefce8', stroke: '#ca8a04', text: '#713f12' },
   Medication: { fill: '#f5f3ff', stroke: '#7c3aed', text: '#4c1d95' },
   Email: { fill: '#f0fdf4', stroke: '#15803d', text: '#14532d' },
@@ -130,6 +131,18 @@ export default function GraphView({
         </label>
       </div>
 
+      <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600">
+        <span className="font-medium text-slate-700">Fact provenance:</span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="inline-block w-3.5 h-3.5 rounded border border-blue-600 bg-blue-50" />
+          In chart
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="inline-block w-3.5 h-3.5 rounded border border-dashed border-amber-600 bg-amber-50" />
+          Only in email
+        </span>
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
         <div className="lg:col-span-3 rounded-lg border border-slate-200 bg-white overflow-x-auto">
           {loading ? (
@@ -189,9 +202,18 @@ export default function GraphView({
               {nodes.map((node) => {
                 const pos = positions.get(node.id);
                 if (!pos) return null;
-                const style = NODE_COLORS[node.label] ?? NODE_COLORS.Ficha;
+                const isEmailFact = node.label === 'Fact' && node.props.source === 'email';
+                const style = isEmailFact
+                  ? NODE_COLORS.FactEmail
+                  : NODE_COLORS[node.label] ?? NODE_COLORS.Ficha;
                 const isSelected = activeNode?.id === node.id;
                 const shortTitle = formatNodeCaption(node);
+                const nodeLabelText =
+                  node.label === 'Fact'
+                    ? isEmailFact
+                      ? 'Fact (email)'
+                      : 'Fact (chart)'
+                    : node.label;
                 return (
                   <g
                     key={node.id}
@@ -207,6 +229,7 @@ export default function GraphView({
                       fill={style.fill}
                       stroke={isSelected ? '#0f172a' : style.stroke}
                       strokeWidth={isSelected ? 2 : 1.25}
+                      strokeDasharray={isEmailFact ? '4 2' : undefined}
                     />
                     <text
                       x={pos.x}
@@ -216,7 +239,7 @@ export default function GraphView({
                       fontWeight="600"
                       fill={style.text}
                     >
-                      {node.label}
+                      {nodeLabelText}
                     </text>
                     <text
                       x={pos.x}

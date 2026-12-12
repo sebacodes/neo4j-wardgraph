@@ -135,7 +135,7 @@ export default function BenchmarksView() {
               >
                 <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3">
                   <h2 className="text-sm font-semibold text-slate-900">
-                    {cohort.dataset === 'dev' ? 'Dev Cohort (200 Episodes)' : 'Blind Held-Out Cohort (120 Episodes)'}
+                    {cohort.dataset === 'dev' ? 'Dev Cohort (200 Episodes)' : 'Held-out cohort (120 episodes, same generator)'}
                   </h2>
                   <span className="font-mono text-xs text-slate-600 tabular-nums">
                     P: {(cohort.overall_precision * 100).toFixed(1)}% · R: {(cohort.overall_recall * 100).toFixed(1)}%

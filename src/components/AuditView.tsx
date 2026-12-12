@@ -9,6 +9,8 @@ interface AuditViewProps {
   dataset: 'demo' | 'dev' | 'heldout';
   adapter: 'files' | 'api';
   extractorMode: 'replay' | 'live';
+  liveAvailable: boolean;
+  geminiModel: string;
   onDatasetChange: (d: 'demo' | 'dev' | 'heldout') => void;
   onAdapterChange: (a: 'files' | 'api') => void;
   onExtractorModeChange: (m: 'replay' | 'live') => void;
@@ -25,6 +27,93 @@ const AREAS = [
   'Health Authority',
 ];
 
+interface EmailPreset {
+  id: string;
+  label: string;
+  fromArea: string;
+  toArea: string;
+  sentHoursAgo: number;
+  subject: string;
+  body: string;
+  liveOnly?: boolean;
+}
+
+const EMAIL_PRESETS: EmailPreset[] = [
+  {
+    id: 'a',
+    label: 'a) EP-0001: Allergy notice Nursing -> Pharmacy (26h) — closes H1',
+    fromArea: 'Nursing',
+    toArea: 'Pharmacy',
+    sentHoursAgo: 26,
+    subject: 'Allergy notice SYN-E-0001',
+    body: 'Hi Pharmacy, patient Elena Perez (SYN-E-0001, bed 12) has a new allergy to Penicillin. Please flag her profile.',
+  },
+  {
+    id: 'b',
+    label: 'b) EP-0001: Allergy notice Nursing -> Nursing (26h, wrong area) — H1 stays open',
+    fromArea: 'Nursing',
+    toArea: 'Nursing',
+    sentHoursAgo: 26,
+    subject: 'Allergy notice SYN-E-0001',
+    body: 'Hi Nursing, patient Elena Perez (SYN-E-0001, bed 12) has a new allergy to Penicillin. Please flag her profile.',
+  },
+  {
+    id: 'c',
+    label: 'c) EP-0001: Allergy notice Nursing -> Pharmacy (1h, outside 24h window) — H1 stays open',
+    fromArea: 'Nursing',
+    toArea: 'Pharmacy',
+    sentHoursAgo: 1,
+    subject: 'Allergy notice SYN-E-0001',
+    body: 'Hi Pharmacy, patient Elena Perez (SYN-E-0001, bed 12) has a new allergy to Penicillin. Please flag her profile.',
+  },
+  {
+    id: 'd',
+    label: 'd) EP-0003: Stock-out replenishment Nursing -> Supply Chain (20h) — closes H6',
+    fromArea: 'Nursing',
+    toArea: 'Supply Chain',
+    sentHoursAgo: 20,
+    subject: 'Stock-out replenishment request SYN-E-0003',
+    body: 'Stock out of Meropenem for SYN-E-0003 (bed 07). Requesting emergency replenishment.',
+  },
+  {
+    id: 'e',
+    label: 'e) EP-0004: Authority approval Health Authority -> Pharmacy (10h) — closes H7',
+    fromArea: 'Health Authority',
+    toArea: 'Pharmacy',
+    sentHoursAgo: 10,
+    subject: 'Authorization granted SYN-E-0004',
+    body: 'External authorization granted for Vancomycin 1000 mg q12h on SYN-E-0004 (bed 19).',
+  },
+  {
+    id: 'f',
+    label: 'f) EP-0005: Equivalent dose "amoxi 0.5 g c/8h" (1h) — no new finding',
+    fromArea: 'Attending Physician',
+    toArea: 'Pharmacy',
+    sentHoursAgo: 1,
+    subject: 'Rx confirmation SYN-E-0005',
+    body: 'Confirming SYN-E-0005 (bed 02) continues on amoxi 0.5 g c/8h.',
+  },
+  {
+    id: 'g',
+    label: 'g) EP-0005: Discrepant dose "amoxi 1000 mg q8h" (1h) — triggers new H2',
+    fromArea: 'Attending Physician',
+    toArea: 'Pharmacy',
+    sentHoursAgo: 1,
+    subject: 'Rx update SYN-E-0005',
+    body: 'Update for SYN-E-0005 (bed 02): switch to amoxi 1000 mg q8h.',
+  },
+  {
+    id: 'h',
+    label: 'h) LIVE ONLY (Spanish, no ID): bed 12 allergy (26h) — links by bed; rule-based extracts nothing',
+    fromArea: 'Nursing',
+    toArea: 'Pharmacy',
+    sentHoursAgo: 26,
+    subject: 'Aviso urgente cama 12',
+    body: 'Hola farmacia, la paciente de la cama 12 salió alérgica a la penicilina hoy. Por favor actualizar perfil.',
+    liveOnly: true,
+  },
+];
+
 export default function AuditView({
   data,
   loading,
@@ -32,6 +121,8 @@ export default function AuditView({
   dataset,
   adapter,
   extractorMode,
+  liveAvailable,
+  geminiModel,
   onDatasetChange,
   onAdapterChange,
   onExtractorModeChange,
@@ -41,24 +132,44 @@ export default function AuditView({
   const [selectedFinding, setSelectedFinding] = useState<FindingRecord | null>(null);
 
   // Custom email sandbox state
+  const [selectedPresetId, setSelectedPresetId] = useState('');
   const [fromArea, setFromArea] = useState('Nursing');
   const [toArea, setToArea] = useState('Pharmacy');
+  const [sentHoursAgo, setSentHoursAgo] = useState(1);
   const [customSubject, setCustomSubject] = useState('Allergy notice SYN-E-0001');
   const [customBody, setCustomBody] = useState(
     'Hi Pharmacy, patient Elena Perez (SYN-E-0001, bed 12) has a new allergy to Penicillin. Please flag her profile.'
   );
-  const [customMode, setCustomMode] = useState<'live' | 'replay'>('live');
+  const [customMode, setCustomMode] = useState<'live' | 'replay'>('replay');
   const [customLoading, setCustomLoading] = useState(false);
   const [customError, setCustomError] = useState<string | null>(null);
   const [customResult, setCustomResult] = useState<{
     extraction: Record<string, unknown>;
     linking: Record<string, unknown>;
+    findings_before: FindingRecord[];
+    findings_after: FindingRecord[];
     episode_findings: FindingRecord[];
   } | null>(null);
 
   const findings = (data?.findings ?? []).filter((f) =>
     severityFilter === 'all' ? true : f.severity === severityFilter
   );
+
+  function handleSelectPreset(presetId: string) {
+    setSelectedPresetId(presetId);
+    const preset = EMAIL_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    setFromArea(preset.fromArea);
+    setToArea(preset.toArea);
+    setSentHoursAgo(preset.sentHoursAgo);
+    setCustomSubject(preset.subject);
+    setCustomBody(preset.body);
+    if (preset.liveOnly && liveAvailable) {
+      setCustomMode('live');
+    }
+    setCustomResult(null);
+    setCustomError(null);
+  }
 
   async function handleCustomEmailSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -72,6 +183,7 @@ export default function AuditView({
           dataset,
           fromArea,
           toArea,
+          sentHoursAgo,
           subject: customSubject,
           body: customBody,
           mode: customMode,
@@ -89,6 +201,12 @@ export default function AuditView({
     }
   }
 
+  const beforeIds = new Set((customResult?.findings_before ?? []).map((f) => f.id));
+  const afterIds = new Set((customResult?.findings_after ?? []).map((f) => f.id));
+  const resolvedFindings = (customResult?.findings_before ?? []).filter((f) => !afterIds.has(f.id));
+  const stillOpenFindings = (customResult?.findings_before ?? []).filter((f) => afterIds.has(f.id));
+  const newFindings = (customResult?.findings_after ?? []).filter((f) => !beforeIds.has(f.id));
+
   return (
     <div className="space-y-10">
       <div className="space-y-1.5">
@@ -104,7 +222,7 @@ export default function AuditView({
       <div className="flex flex-wrap items-center justify-between gap-4 border-y border-slate-200 py-3">
         <div className="flex flex-wrap items-center gap-4">
           <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
-            {(['demo', 'dev', 'heldout'] as const).map((d) => (
+            {(['demo', 'dev'] as const).map((d) => (
               <button
                 key={d}
                 type="button"
@@ -118,7 +236,7 @@ export default function AuditView({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {d === 'demo' ? 'Demo (6)' : d === 'dev' ? 'Dev (200)' : 'Held-out (120)'}
+                {d === 'demo' ? 'Demo (6)' : 'Dev (200)'}
               </button>
             ))}
           </div>
@@ -140,21 +258,33 @@ export default function AuditView({
             ))}
           </div>
 
-          <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
-            {(['replay', 'live'] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => onExtractorModeChange(m)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                  extractorMode === m
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {m === 'replay' ? 'Replay' : 'Live Gemini'}
-              </button>
-            ))}
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
+              {(['replay', 'live'] as const).map((m) => {
+                const disabled = m === 'live' && !liveAvailable;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    disabled={disabled}
+                    title={disabled ? 'Live Gemini disabled — add GEMINI_API_KEY to .env (optional)' : undefined}
+                    onClick={() => onExtractorModeChange(m)}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                      extractorMode === m
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    } disabled:opacity-45 disabled:cursor-not-allowed`}
+                  >
+                    {m === 'replay' ? 'Rule-based (offline)' : 'Live Gemini'}
+                  </button>
+                );
+              })}
+            </div>
+            {!liveAvailable && (
+              <span className="text-xs text-amber-700 whitespace-nowrap">
+                Live Gemini disabled — add GEMINI_API_KEY to .env (optional)
+              </span>
+            )}
           </div>
         </div>
 
@@ -334,15 +464,33 @@ export default function AuditView({
 
       {/* Custom Email Sandbox */}
       <section className="rounded-lg border border-slate-200 bg-white p-6 space-y-5">
-        <div className="space-y-1">
-          <h2 className="text-lg font-semibold text-slate-900">Test Custom Email</h2>
-          <p className="text-sm text-slate-600">
-            Paste any clinical email text to extract structured facts and test how it resolves an open gap.
-          </p>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="text-lg font-semibold text-slate-900">Test Custom Email</h2>
+            <p className="text-sm text-slate-600">
+              Paste any clinical email text to extract structured facts and compare episode findings before and after ingestion.
+            </p>
+          </div>
+
+          <label className="block text-xs font-medium text-slate-700 min-w-[280px]">
+            Load example
+            <select
+              value={selectedPresetId}
+              onChange={(e) => handleSelectPreset(e.target.value)}
+              className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+            >
+              <option value="">Select a demo preset...</option>
+              {EMAIL_PRESETS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
 
         <form onSubmit={handleCustomEmailSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
             <label className="block text-xs font-medium text-slate-700">
               From Area
               <select
@@ -370,15 +518,34 @@ export default function AuditView({
             </label>
 
             <label className="block text-xs font-medium text-slate-700">
+              Sent Hours Ago
+              <input
+                type="number"
+                min={0}
+                max={240}
+                value={sentHoursAgo}
+                onChange={(e) => setSentHoursAgo(Number(e.target.value))}
+                className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums"
+              />
+            </label>
+
+            <label className="block text-xs font-medium text-slate-700">
               Extractor
               <select
                 value={customMode}
                 onChange={(e) => setCustomMode(e.target.value as 'live' | 'replay')}
                 className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
               >
-                <option value="live">Live Gemini (gemini-4-hydrogen)</option>
-                <option value="replay">Deterministic Replay</option>
+                <option value="replay">Rule-based (offline)</option>
+                <option value="live" disabled={!liveAvailable}>
+                  Live Gemini ({geminiModel}){!liveAvailable ? ' — disabled' : ''}
+                </option>
               </select>
+              {!liveAvailable && (
+                <span className="mt-1 block text-[11px] text-amber-700">
+                  Live Gemini disabled — add GEMINI_API_KEY to .env (optional)
+                </span>
+              )}
             </label>
           </div>
 
@@ -424,7 +591,7 @@ export default function AuditView({
               <h3 className="text-xs font-semibold text-slate-700 mb-2">
                 Extracted JSON & Linking Decision
               </h3>
-              <pre className="rounded-md bg-slate-900 p-3 text-xs text-slate-100 overflow-x-auto max-h-60">
+              <pre className="rounded-md bg-slate-900 p-3 text-xs text-slate-100 overflow-x-auto max-h-72">
                 {JSON.stringify(
                   {
                     linking: customResult.linking,
@@ -435,26 +602,66 @@ export default function AuditView({
                 )}
               </pre>
             </div>
-            <div>
-              <h3 className="text-xs font-semibold text-slate-700 mb-2">
-                Remaining Episode Findings ({customResult.episode_findings.length})
-              </h3>
-              {customResult.episode_findings.length === 0 ? (
-                <div className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
-                  All communication gaps for this episode are resolved.
-                </div>
-              ) : (
-                <ul className="space-y-2">
-                  {customResult.episode_findings.map((ef) => (
-                    <li
-                      key={ef.id}
-                      className="rounded-md border border-slate-200 px-3 py-2 text-xs text-slate-800"
-                    >
-                      <span className="font-mono font-medium">{ef.type}</span> · {ef.summary}
-                    </li>
-                  ))}
-                </ul>
-              )}
+            <div className="space-y-3">
+              <div>
+                <h3 className="text-xs font-semibold text-emerald-800 mb-1.5">
+                  Resolved ({resolvedFindings.length})
+                </h3>
+                {resolvedFindings.length === 0 ? (
+                  <p className="text-xs text-slate-500">None</p>
+                ) : (
+                  <ul className="space-y-1.5">
+                    {resolvedFindings.map((ef) => (
+                      <li
+                        key={ef.id}
+                        className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900"
+                      >
+                        <span className="font-mono font-medium">{ef.type}</span> · {ef.summary}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div>
+                <h3 className="text-xs font-semibold text-slate-700 mb-1.5">
+                  Still open ({stillOpenFindings.length})
+                </h3>
+                {stillOpenFindings.length === 0 ? (
+                  <p className="text-xs text-slate-500">None</p>
+                ) : (
+                  <ul className="space-y-1.5">
+                    {stillOpenFindings.map((ef) => (
+                      <li
+                        key={ef.id}
+                        className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800"
+                      >
+                        <span className="font-mono font-medium">{ef.type}</span> · {ef.summary}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div>
+                <h3 className="text-xs font-semibold text-red-800 mb-1.5">
+                  New ({newFindings.length})
+                </h3>
+                {newFindings.length === 0 ? (
+                  <p className="text-xs text-slate-500">None</p>
+                ) : (
+                  <ul className="space-y-1.5">
+                    {newFindings.map((ef) => (
+                      <li
+                        key={ef.id}
+                        className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-900"
+                      >
+                        <span className="font-mono font-medium">{ef.type}</span> · {ef.summary}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             </div>
           </div>
         )}

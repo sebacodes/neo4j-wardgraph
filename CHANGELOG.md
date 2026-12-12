@@ -5,7 +5,7 @@
 - Added YAML configuration (`config/vocab.yaml`, `config/rules.yaml`, `config/required_fields.yaml`) and Cypher query specs (`queries/*.cypher`).
 - Implemented Relate-compatible property graph engine evaluating findings H1–H7.
 - Implemented FHIR R4 and Mail HTTP API endpoints (`/fhir/r4/Bundle`, `/mail/imap/messages`) alongside local file ingestion.
-- Added server-side `gemini-4-hydrogen` structured JSON email extraction and deterministic `replay` mode.
+- Added server-side Gemini (`GEMINI_MODEL`, default `gemini-3.5-flash`) structured JSON email extraction and deterministic `replay` mode.
 - Added automated invariant, equivalence, held-out cohort evaluation, and 5,000-episode scale benchmark suite.
 
 ## 0.1.1 — 2026-12-11

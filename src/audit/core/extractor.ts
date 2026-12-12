@@ -10,6 +10,8 @@ import type {
 } from './types';
 import { normalizeFactValue, normalizeMedication } from './normalizer';
 
+export const GEMINI_MODEL = process.env.GEMINI_MODEL ?? 'gemini-3.5-flash';
+
 const SYSTEM_INSTRUCTION = `You are a clinical communication fact extractor for a hospital process-audit graph.
 Extract structured patient references and clinical facts from internal hospital emails.
 Use ONLY the closed vocabulary values specified in the JSON schema.
@@ -39,7 +41,7 @@ function getGeminiClient(): GoogleGenAI {
 }
 
 /**
- * Live Gemini extraction using gemini-4-hydrogen with strict JSON schema
+ * Live Gemini extraction using GEMINI_MODEL with strict JSON schema
  * constrained to the closed vocabulary in config/vocab.yaml.
  */
 export async function extractEmailLive(
@@ -57,7 +59,7 @@ export async function extractEmailLive(
   ].join('\n');
 
   const response = await ai.models.generateContent({
-    model: 'gemini-4-hydrogen',
+    model: GEMINI_MODEL,
     contents: prompt,
     config: {
       systemInstruction: SYSTEM_INSTRUCTION,
@@ -143,7 +145,7 @@ export async function extractEmailLive(
     patient_ref: parsed.patient_ref ?? {},
     mentions,
     extractor_mode: 'live',
-    model: 'gemini-4-hydrogen',
+    model: GEMINI_MODEL,
     prompt_hash: PROMPT_HASH,
   };
 }
@@ -286,7 +288,7 @@ export async function extractEmailsBatch(
     return emails.map((e) => extractEmailReplay(e, vocab));
   }
 
-  // In live mode, process non-empty clinical emails via Gemini 4 Hydrogen
+  // In live mode, process non-empty clinical emails via GEMINI_MODEL
   // Keep concurrency bounded to 5 requests at a time
   const results: EmailExtractionResult[] = [];
   const batchSize = 5;

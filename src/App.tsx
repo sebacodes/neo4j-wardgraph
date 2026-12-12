@@ -13,10 +13,25 @@ export default function App() {
   const [adapter, setAdapter] = useState<'files' | 'api'>('files');
   const [extractorMode, setExtractorMode] = useState<'replay' | 'live'>('replay');
   const [selectedEpisodeId, setSelectedEpisodeId] = useState('SYN-E-0001');
+  const [liveAvailable, setLiveAvailable] = useState(false);
+  const [geminiModel, setGeminiModel] = useState('gemini-3.5-flash');
 
   const [data, setData] = useState<AuditRunResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/config')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((cfg: { liveAvailable?: boolean; model?: string } | null) => {
+        if (!cfg) return;
+        setLiveAvailable(Boolean(cfg.liveAvailable));
+        if (cfg.model) setGeminiModel(cfg.model);
+      })
+      .catch(() => {
+        /* ignore config fetch errors; defaults to rule-based offline */
+      });
+  }, []);
 
   const runAudit = useCallback(async () => {
     setLoading(true);
@@ -105,6 +120,8 @@ export default function App() {
             dataset={dataset}
             adapter={adapter}
             extractorMode={extractorMode}
+            liveAvailable={liveAvailable}
+            geminiModel={geminiModel}
             onDatasetChange={setDataset}
             onAdapterChange={setAdapter}
             onExtractorModeChange={setExtractorMode}

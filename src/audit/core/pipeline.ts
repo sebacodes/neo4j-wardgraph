@@ -11,11 +11,13 @@ import {
   loadRulesConfig,
   loadVocabConfig,
 } from './config_loader';
-import { extractEmailsBatch, extractEmailLive, extractEmailReplay } from './extractor';
+import { extractEmailsBatch, extractEmailReplay } from './extractor';
+import { ingestInboundEmail } from './ingest_email';
 import { linkEmailToEpisode } from './linker';
 import { AuditGraph } from '../graph/engine';
 import { FilesAdapter, type IngestionPort } from '../adapters/files_adapter';
 import { ApiAdapter } from '../adapters/api_adapter';
+import { parseInboundMail } from '../adapters/mail_inbound';
 
 /**
  * Main audit pipeline orchestrator.
@@ -54,7 +56,7 @@ export async function runAuditPipeline(opts: PipelineOptions): Promise<{
   let extractions: EmailExtractionResult[];
   if (opts.extractorMode === 'live' && opts.dataset !== 'demo') {
     throw new Error(
-      'Live Gemini batch extraction is enabled for the Demo dataset (22 emails) or Custom Email Sandbox. Use Replay mode for 200+ episode cohorts.'
+      'Live Gemini batch extraction is enabled for the Demo dataset (22 emails) or Custom Email Sandbox. Use Rule-based (offline) mode for 200+ episode cohorts.'
     );
   } else {
     extractions = await extractEmailsBatch(effectiveEmails, opts.extractorMode, vocab);
@@ -143,6 +145,7 @@ export async function testCustomEmail(params: {
   subject: string;
   body: string;
   mode: 'live' | 'replay';
+  sentHoursAgo?: number;
 }) {
   const vocab = loadVocabConfig();
   const rules = loadRulesConfig();
@@ -150,49 +153,64 @@ export async function testCustomEmail(params: {
   const adapter = new FilesAdapter();
   const ingested = await adapter.loadDataset(params.dataset, vocab);
 
-  const syntheticEmail: RawEmailEvent = {
-    source: 'files',
-    id: `SYN-M-CUSTOM-${Date.now()}`,
-    thread_id: 'THR-CUSTOM',
-    sent_at: ingested.now_ms - 3600000,
-    from: `${params.fromArea.toLowerCase().replace(/\s+/g, '.')}@synthetic-hospital.example`,
-    to: [`${params.toArea.toLowerCase().replace(/\s+/g, '.')}@synthetic-hospital.example`],
-    subject: params.subject,
-    body: params.body,
-    participants: [
-      {
-        address: `${params.fromArea.toLowerCase().replace(/\s+/g, '.')}@synthetic-hospital.example`,
-        area: params.fromArea,
-        role: 'from',
-      },
-      {
-        address: `${params.toArea.toLowerCase().replace(/\s+/g, '.')}@synthetic-hospital.example`,
-        area: params.toArea,
-        role: 'to',
-      },
-    ],
-  };
+  const hoursAgo =
+    typeof params.sentHoursAgo === 'number' && Number.isFinite(params.sentHoursAgo)
+      ? params.sentHoursAgo
+      : 1;
 
-  const extraction =
-    params.mode === 'live'
-      ? await extractEmailLive(syntheticEmail, vocab)
-      : extractEmailReplay(syntheticEmail, vocab);
-
-  const linking = linkEmailToEpisode(syntheticEmail, extraction, ingested.records);
+  const syntheticEmail: RawEmailEvent = parseInboundMail(
+    {
+      source: 'files',
+      id: `SYN-M-CUSTOM-${Date.now()}`,
+      thread_id: 'THR-CUSTOM',
+      fromArea: params.fromArea,
+      toArea: params.toArea,
+      sentHoursAgo: hoursAgo,
+      subject: params.subject,
+      body: params.body,
+    },
+    ingested.now_ms
+  );
 
   const graph = new AuditGraph();
   graph.loadConfigNodes(vocab, rules, requiredFields);
   graph.ingestClinicalRecords(ingested.records);
-  graph.ingestEmail(syntheticEmail, extraction, linking);
 
-  const allFindings = graph.evaluateFindings(ingested.now_ms, vocab);
-  const episodeFindings = linking.episode_id
-    ? allFindings.filter((f) => f.episode_id === linking.episode_id)
+  // Ingest baseline cohort emails so findings_before reflects the existing inbox state
+  const baselineBatch = ingested.emails.map((email) => {
+    const ext = extractEmailReplay(email, vocab);
+    const link = linkEmailToEpisode(email, ext, ingested.records);
+    return { email, extraction: ext, linking: link };
+  });
+  graph.ingestEmails(baselineBatch);
+
+  const allFindingsBefore = graph.evaluateFindings(ingested.now_ms, vocab);
+
+  const {
+    extraction,
+    linking,
+    findings: allFindingsAfter,
+  } = await ingestInboundEmail({
+    graph,
+    email: syntheticEmail,
+    records: ingested.records,
+    vocab,
+    mode: params.mode,
+    nowMs: ingested.now_ms,
+  });
+
+  const findingsBefore = linking.episode_id
+    ? allFindingsBefore.filter((f) => f.episode_id === linking.episode_id)
+    : [];
+  const findingsAfter = linking.episode_id
+    ? allFindingsAfter.filter((f) => f.episode_id === linking.episode_id)
     : [];
 
   return {
     extraction,
     linking,
-    episode_findings: episodeFindings,
+    findings_before: findingsBefore,
+    findings_after: findingsAfter,
+    episode_findings: findingsAfter,
   };
 }

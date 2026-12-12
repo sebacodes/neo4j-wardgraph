@@ -2,10 +2,19 @@ import express from 'express';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import dotenv from 'dotenv';
-import { loadVocabConfig } from './src/audit/core/config_loader';
+import {
+  loadRequiredFieldsConfig,
+  loadRulesConfig,
+  loadVocabConfig,
+} from './src/audit/core/config_loader';
+import { extractEmailReplay, GEMINI_MODEL } from './src/audit/core/extractor';
+import { ingestInboundEmail } from './src/audit/core/ingest_email';
+import { linkEmailToEpisode } from './src/audit/core/linker';
 import { runAuditPipeline, testCustomEmail } from './src/audit/core/pipeline';
 import type { AuditRule } from './src/audit/core/types';
-import { getOrCreateDataset } from './src/audit/adapters/files_adapter';
+import { FilesAdapter, getOrCreateDataset } from './src/audit/adapters/files_adapter';
+import { parseInboundMail, type InboundMailPayload } from './src/audit/adapters/mail_inbound';
+import { AuditGraph } from './src/audit/graph/engine';
 import {
   evaluateCohortDataset,
   runEquivalenceCheck,
@@ -58,7 +67,78 @@ async function startServer() {
     }
   });
 
+  /**
+   * Production inbound mail webhook endpoint (IMAP IDLE worker, Gmail Push,
+   * or Microsoft Graph change notifications). Parses raw provider headers/body
+   * via parseInboundMail() and runs the canonical 4-step ingestInboundEmail() path.
+   */
+  app.post('/mail/inbound', async (req, res) => {
+    try {
+      const payload = (req.body ?? {}) as InboundMailPayload & {
+        dataset?: 'demo' | 'dev' | 'heldout';
+        mode?: 'live' | 'replay';
+      };
+      const subject = (payload.Subject ?? payload.subject ?? '').trim();
+      const body = (payload.body ?? payload.text ?? '').trim();
+      if (!subject || !body) {
+        res.status(400).json({ error: 'Subject and email body are required.' });
+        return;
+      }
+
+      const dataset = parseDatasetParam(req.query.dataset ?? payload.dataset);
+      const mode: 'live' | 'replay' =
+        payload.mode === 'live' || req.query.mode === 'live' ? 'live' : 'replay';
+
+      const vocab = loadVocabConfig();
+      const rules = loadRulesConfig();
+      const requiredFields = loadRequiredFieldsConfig();
+      const ingested = await new FilesAdapter().loadDataset(dataset, vocab);
+
+      const email = parseInboundMail(payload, ingested.now_ms);
+
+      const graph = new AuditGraph();
+      graph.loadConfigNodes(vocab, rules, requiredFields);
+      graph.ingestClinicalRecords(ingested.records);
+      graph.ingestEmails(
+        ingested.emails.map((existing) => {
+          const ext = extractEmailReplay(existing, vocab);
+          const link = linkEmailToEpisode(existing, ext, ingested.records);
+          return { email: existing, extraction: ext, linking: link };
+        })
+      );
+
+      const result = await ingestInboundEmail({
+        graph,
+        email,
+        records: ingested.records,
+        vocab,
+        mode,
+        nowMs: ingested.now_ms,
+      });
+
+      const episodeFindings = result.linking.episode_id
+        ? result.findings.filter((f) => f.episode_id === result.linking.episode_id)
+        : [];
+
+      res.status(200).json({
+        email_id: email.id,
+        extraction: result.extraction,
+        linking: result.linking,
+        episode_findings: episodeFindings,
+      });
+    } catch (err) {
+      res.status(500).json({ error: errorMessage(err) });
+    }
+  });
+
   // --- Application API routes ---
+  app.get('/api/config', (_req, res) => {
+    res.json({
+      liveAvailable: Boolean(process.env.GEMINI_API_KEY),
+      model: GEMINI_MODEL,
+    });
+  });
+
   app.get('/api/audit', async (req, res) => {
     try {
       const dataset = parseDatasetParam(req.query.dataset);
@@ -132,13 +212,14 @@ async function startServer() {
 
   app.post('/api/try-email', async (req, res) => {
     try {
-      const { dataset, fromArea, toArea, subject, body, mode } = req.body as {
+      const { dataset, fromArea, toArea, subject, body, mode, sentHoursAgo } = req.body as {
         dataset?: 'demo' | 'dev' | 'heldout';
         fromArea?: string;
         toArea?: string;
         subject?: string;
         body?: string;
         mode?: 'live' | 'replay';
+        sentHoursAgo?: number;
       };
 
       if (!subject?.trim() || !body?.trim()) {
@@ -146,13 +227,19 @@ async function startServer() {
         return;
       }
 
+      const parsedHours =
+        sentHoursAgo !== undefined && Number.isFinite(Number(sentHoursAgo))
+          ? Number(sentHoursAgo)
+          : 1;
+
       const result = await testCustomEmail({
         dataset: dataset ?? 'demo',
         fromArea: fromArea ?? 'Nursing',
         toArea: toArea ?? 'Pharmacy',
         subject: subject.trim(),
         body: body.trim(),
-        mode: mode ?? 'live',
+        mode: mode ?? 'replay',
+        sentHoursAgo: parsedHours,
       });
       res.json(result);
     } catch (err) {

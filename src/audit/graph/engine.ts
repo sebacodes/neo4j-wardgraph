@@ -260,7 +260,8 @@ export class AuditGraph {
              ep.bed = r.bed
          MERGE (fi:Ficha {id: r.ficha_id})
          SET fi.episode_id = r.ep_id
-         MERGE (ep)-[:OF]->(p)`,
+         MERGE (ep)-[:OF]->(p)
+         MERGE (fi)-[:DOCUMENTS]->(ep)`,
         { rows: epRows.slice(i, i + chunkSize) }
       );
     }
@@ -275,7 +276,8 @@ export class AuditGraph {
              f.value_raw = r.value_raw,
              f.value_norm = r.value_norm,
              f.critical = r.critical,
-             f.recorded_at = r.recorded_at
+             f.recorded_at = r.recorded_at,
+             f.source = 'ficha'
          MERGE (f)-[:ABOUT]->(ep)
          MERGE (f)-[:RECORDED_IN]->(fi)`,
         { rows: slice }
@@ -541,7 +543,8 @@ export class AuditGraph {
                f.value_raw = r.value_raw,
                f.value_norm = r.value_norm,
                f.critical = r.critical,
-               f.recorded_at = r.recorded_at
+               f.recorded_at = r.recorded_at,
+               f.source = 'email'
            MERGE (f)-[:ABOUT]->(ep)
            MERGE (f)-[m:MENTIONED_IN]->(e)
            SET m.stated_value_norm = r.value_norm,
@@ -569,6 +572,7 @@ export class AuditGraph {
    * and persists Finding nodes + evidence relationships back into the graph.
    */
   public evaluateFindings(nowMs: number, vocab: VocabConfig): FindingRecord[] {
+    this.conn.query('MATCH (fn:Finding) DETACH DELETE fn');
     const findings: FindingRecord[] = [];
     const persistRows: Array<{
       id: string;
@@ -934,7 +938,7 @@ export class AuditGraph {
     // 1. Episode, Patient, Ficha
     const baseRows = this.conn.query(
       `MATCH (ep:Episode {id: $epId})-[r:OF]->(p:Patient)
-       OPTIONAL MATCH (fi:Ficha {episode_id: $epId})
+       OPTIONAL MATCH (fi:Ficha)-[:DOCUMENTS]->(ep)
        RETURN ep, r, p, fi`,
       { epId: episodeId }
     ).rows;
@@ -942,8 +946,11 @@ export class AuditGraph {
     for (const row of baseRows) {
       const epId = addRelateNode(row.ep);
       const pId = addRelateNode(row.p);
-      addRelateNode(row.fi);
       addRelateEdge('OF', epId, pId);
+      if (row.fi) {
+        const fiId = addRelateNode(row.fi);
+        addRelateEdge('DOCUMENTS', fiId, epId);
+      }
     }
 
     // 2. Facts, Medications, Ficha link, and Emails

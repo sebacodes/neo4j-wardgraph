@@ -191,6 +191,7 @@ export interface GraphNode {
 
 export type GraphEdgeType =
   | 'OF'
+  | 'DOCUMENTS'
   | 'ABOUT'
   | 'RECORDED_IN'
   | 'MENTIONED_IN'
